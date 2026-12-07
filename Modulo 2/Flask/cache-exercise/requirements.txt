@@ -1,0 +1,7 @@
+flask
+sqlalchemy
+psycopg[binary]
+pyjwt
+cryptography
+redis
+python-dotenv
