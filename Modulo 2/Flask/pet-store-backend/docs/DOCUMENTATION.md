@@ -91,6 +91,8 @@ Todo el acceso a datos se hace con **SQLAlchemy ORM** (modelos en `models.py` y 
 - **JWT firmado con RS256** (llave privada para firmar y pública para verificar), igual que en el ejercicio de autorización.
 - Hay dos tokens: `access_token` (15 minutos), para usar la API, y `refresh_token` (7 días), solo para pedir tokens nuevos en `/auth/refresh`. Cada token tiene un campo `type`, así que no se puede usar uno en lugar del otro.
 - El decorador `require_auth()` **vuelve a leer el usuario de la base de datos en cada request**. Así, si un admin cambia el rol de alguien o borra su cuenta, el cambio aplica de inmediato, sin esperar a que venza el token.
+- Si un usuario fue eliminado, sus tokens dejan de servir: tanto el `access_token` como el `refresh_token` reciben **401** `"The user of this token no longer exists"`, porque el problema es de autenticación (el token ya no identifica a nadie), no un recurso que se esté buscando.
+- Un admin **no puede eliminarse a sí mismo ni cambiarse su propio rol** (409). Así el sistema nunca se queda sin administradores: para quitarle el rol a un admin, otro admin tiene que hacerlo. Un admin sí puede editar su propio nombre, email o contraseña.
 - El registro público (`/auth/register`) **siempre crea clientes**. Si alguien manda `"role": "admin"`, recibe 400. Solo un admin puede crear otros admins con `POST /users`.
 
 ### Matriz de permisos
@@ -216,15 +218,15 @@ Todas las respuestas de error son JSON con el formato `{"error": "mensaje"}`:
 
 - **Herramienta:** `pytest`.
 - **Cómo corren:** cada test crea la app real con `create_app()`, usando una **base de datos SQLite en memoria** (se crea de cero en cada test) y el **`CacheManager` real** con un cliente Redis falso en memoria. Así los tests no necesitan PostgreSQL ni Redis instalados, son rápidos y no dependen del orden en que corren.
-- **Qué cubren:** 148 tests sobre todos los endpoints, con casos de éxito y de error. Además del código HTTP, cada test **verifica el mensaje exacto** que recibe el cliente.
+- **Qué cubren:** 154 tests sobre todos los endpoints, con casos de éxito y de error. Además del código HTTP, cada test **verifica el mensaje exacto** que recibe el cliente.
 
 | Archivo | Qué prueba |
 |---|---|
 | `test_auth.py` | Registro, login, refresh, `/auth/me`, tokens inválidos o de usuarios borrados, intento de registrarse como admin |
-| `test_users.py` | CRUD de usuarios, permisos, cambio de rol inmediato, no poder borrarse a sí mismo, usuarios con facturas |
+| `test_users.py` | CRUD de usuarios, permisos, cambio de rol inmediato, no poder borrarse ni cambiarse el rol a sí mismo, usuarios con facturas |
 | `test_categories.py` | CRUD, duplicados, borrar categorías con productos |
 | `test_products.py` | CRUD, filtros, validaciones (precio, decimales, stock, categoría), historial al borrar productos vendidos |
-| `test_carts.py` | Carritos múltiples, stock, cantidades, carritos de otros usuarios, carritos completados |
+| `test_carts.py` | Carritos múltiples, stock, cantidades, carritos de otros usuarios, carritos completados, cantidad de consultas SQL (sin N+1) |
 | `test_sales.py` | Checkout (tarjeta, SINPE, validaciones de pago y dirección, stock que cambió a mitad de compra), facturas y devoluciones |
 | `test_cache.py` | Hits, TTLs, invalidación selectiva, la API funcionando con Redis caído, datos corruptos en caché |
 | `test_general.py` | 404 y 405 en JSON, validación de Luhn y fecha de vencimiento |
@@ -239,5 +241,6 @@ Para comprobar que los tests sí detectan errores reales, se probó romper a pro
 
 - **App factory (`create_app`)** y **Blueprints** (un archivo de rutas por módulo): permiten crear la app con otra configuración en los tests y mantienen el código ordenado.
 - **Capas:** `routes/` valida la entrada HTTP, `managers/` tiene la lógica de negocio y el ORM, y `models.py` define las tablas.
+- **Consultas sin N+1:** los carritos, facturas y listas de productos se cargan con `selectinload`, que trae los productos relacionados en una sola consulta extra en lugar de una consulta por producto. Un carrito con 6 productos hace las mismas consultas que uno con 1, y eso está verificado en `test_carts.py`. En el checkout, la consulta que bloquea los productos (`FOR UPDATE`) usa `populate_existing` para volver a leer el stock real aunque los productos ya se hubieran cargado con el carrito.
 - **Precios:** se guardan como `Numeric(10, 2)` y se calculan con `Decimal`, que no tiene errores de redondeo. En el JSON se envían como número.
 - **Secretos:** la URL de la base de datos, las credenciales de Redis y las llaves JWT están en `.env` y `keys/`, que están en `.gitignore`. El repositorio solo incluye `.env.example` con valores `PLACEHOLDER`.

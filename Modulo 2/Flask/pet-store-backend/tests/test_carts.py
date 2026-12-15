@@ -1,4 +1,23 @@
+from sqlalchemy import event
+
+import database
 from conftest import buy, create_cart_with_items
+
+
+def count_queries(action):
+    """Runs action() and returns how many SQL queries it sent to the DB."""
+    queries = []
+
+    def before_cursor_execute(*args):
+        queries.append(args[2])  # the SQL statement
+
+    event.listen(database.engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        action()
+    finally:
+        event.remove(database.engine, "before_cursor_execute", before_cursor_execute)
+
+    return len(queries)
 
 
 def test_client_can_create_empty_cart(client, client_session):
@@ -38,6 +57,39 @@ def test_adding_same_product_again_adds_to_quantity(client, client_headers):
 
     assert len(cart["items"]) == 1
     assert cart["items"][0]["quantity"] == 5
+
+
+def test_cart_queries_do_not_grow_with_number_of_products(client, client_headers):
+    small_cart = create_cart_with_items(client, client_headers, [(1, 1)])
+    big_cart = create_cart_with_items(
+        client, client_headers, [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]
+    )
+
+    small_queries = count_queries(
+        lambda: client.get(f"/carts/{small_cart}", headers=client_headers)
+    )
+    big_queries = count_queries(
+        lambda: client.get(f"/carts/{big_cart}", headers=client_headers)
+    )
+
+    # Products are loaded with selectinload, not one query per product.
+    assert big_queries == small_queries
+
+
+def test_cart_item_changes_do_not_grow_with_number_of_products(client, client_headers):
+    small_cart = create_cart_with_items(client, client_headers, [(1, 1)])
+    big_cart = create_cart_with_items(
+        client, client_headers, [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]
+    )
+
+    small_queries = count_queries(lambda: client.put(
+        f"/carts/{small_cart}/items/1", headers=client_headers, json={"quantity": 2}
+    ))
+    big_queries = count_queries(lambda: client.put(
+        f"/carts/{big_cart}/items/1", headers=client_headers, json={"quantity": 2}
+    ))
+
+    assert big_queries == small_queries
 
 
 def test_add_more_than_stock_returns_409(client, client_headers):

@@ -75,7 +75,7 @@ def create_user():
 @require_admin()
 def update_user(user_id):
     data = parse_user_data(get_json_body(), partial=True)
-    return jsonify(user_manager.update(user_id, data)), 200
+    return jsonify(user_manager.update(user_id, data, current_user()["id"])), 200
 
 
 @user_blueprint.route("/users/<int:user_id>", methods=["DELETE"])

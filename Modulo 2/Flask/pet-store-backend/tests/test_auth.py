@@ -157,6 +157,17 @@ class TestTokens:
 
         assert response.status_code == 401
 
+    def test_refresh_token_of_deleted_user_returns_401(self, client, admin_headers):
+        data = register(client, "Ana", "ana@example.com")
+        client.delete(f"/users/{data['user']['id']}", headers=admin_headers)
+
+        response = client.post(
+            "/auth/refresh", json={"refresh_token": data["refresh_token"]}
+        )
+
+        assert response.status_code == 401
+        assert response.get_json()["error"] == "The user of this token no longer exists"
+
     def test_refresh_without_token_returns_400(self, client):
         response = client.post("/auth/refresh", json={})
 

@@ -45,12 +45,21 @@ class UserManager:
 
             return self.serialize(user)
 
-    def update(self, user_id, data):
+    def update(self, user_id, data, current_user_id):
         with SessionLocal() as session:
             user = session.get(User, user_id)
 
             if user is None:
                 raise NotFoundError("User not found")
+
+            # Same rule as delete(): if an admin could demote themselves, the
+            # last admin could leave the app with nobody able to manage it.
+            if (
+                user_id == current_user_id
+                and data.get("role") in VALID_ROLES
+                and data["role"] != user.role.name
+            ):
+                raise ConflictError("You cannot change your own role")
 
             if "email" in data and data["email"] != user.email:
                 if self._email_exists(session, data["email"]):

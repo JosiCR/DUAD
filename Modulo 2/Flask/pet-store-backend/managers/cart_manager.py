@@ -107,8 +107,21 @@ class CartManager:
     # -----------------------------------------------------------------------
 
     @staticmethod
-    def load_cart(session, cart_id, user, is_admin):
-        cart = session.get(Cart, cart_id)
+    def get_cart_with_products(session, cart_id):
+        """Loads the cart, its items and their products in 3 queries total.
+
+        Without selectinload, serialize() would run one extra query per
+        product when it reads item.product (the N+1 problem).
+        """
+        statement = (
+            select(Cart)
+            .options(selectinload(Cart.items).selectinload(CartItem.product))
+            .where(Cart.id == cart_id)
+        )
+        return session.scalar(statement)
+
+    def load_cart(self, session, cart_id, user, is_admin):
+        cart = self.get_cart_with_products(session, cart_id)
 
         # A client gets 404 for other people's carts so they cannot
         # discover which cart ids exist.
@@ -118,7 +131,7 @@ class CartManager:
         return cart
 
     def load_editable_cart(self, session, cart_id, user):
-        cart = session.get(Cart, cart_id)
+        cart = self.get_cart_with_products(session, cart_id)
 
         if cart is None:
             raise NotFoundError("Cart not found")

@@ -144,6 +144,53 @@ def test_admin_can_delete_user(client, admin_headers):
     assert client.get(f"/users/{user['id']}", headers=admin_headers).status_code == 404
 
 
+def test_admin_cannot_change_own_role(client, admin_headers):
+    admin_id = client.get("/auth/me", headers=admin_headers).get_json()["id"]
+
+    response = client.put(
+        f"/users/{admin_id}", headers=admin_headers, json={"role": "client"}
+    )
+
+    assert response.status_code == 409
+    assert response.get_json()["error"] == "You cannot change your own role"
+    # The admin keeps their permissions.
+    assert client.get("/users", headers=admin_headers).status_code == 200
+
+
+def test_admin_can_update_own_name(client, admin_headers):
+    admin_id = client.get("/auth/me", headers=admin_headers).get_json()["id"]
+
+    response = client.put(
+        f"/users/{admin_id}",
+        headers=admin_headers,
+        json={"name": "Main Admin", "role": "admin"},  # same role is allowed
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["name"] == "Main Admin"
+    assert response.get_json()["role"] == "admin"
+
+
+def test_admin_can_change_role_of_another_admin(client, admin_headers):
+    other_admin = client.post(
+        "/users",
+        headers=admin_headers,
+        json={
+            "name": "Second Admin",
+            "email": "admin2@petstore.com",
+            "password": "password123",
+            "role": "admin",
+        },
+    ).get_json()
+
+    response = client.put(
+        f"/users/{other_admin['id']}", headers=admin_headers, json={"role": "client"}
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["role"] == "client"
+
+
 def test_admin_cannot_delete_own_account(client, admin_headers):
     admin_id = client.get("/auth/me", headers=admin_headers).get_json()["id"]
 

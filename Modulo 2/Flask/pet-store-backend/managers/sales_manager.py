@@ -282,11 +282,14 @@ class SalesManager:
 
         # FOR UPDATE stops two purchases from selling the same stock at once.
         # The ids are sorted to always lock rows in the same order.
+        # populate_existing reloads products that were already in the session
+        # (for example, loaded with the cart), so the stock read is current.
         statement = (
             select(Product)
             .where(Product.id.in_(product_ids))
             .order_by(Product.id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         return {product.id: product for product in session.scalars(statement)}
 

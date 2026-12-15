@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify
 
 from auth import current_user, get_jwt_manager, require_auth
-from errors import BadRequestError, NotFoundError, UnauthorizedError
+from errors import BadRequestError, UnauthorizedError
 from jwt_manager import REFRESH_TOKEN
 from managers.user_manager import user_manager
 from models import ROLE_CLIENT
@@ -73,7 +73,7 @@ def refresh():
     user = user_manager.get_by_id(int(decoded["sub"]))
 
     if user is None:
-        raise NotFoundError("User not found")
+        raise UnauthorizedError("The user of this token no longer exists")
 
     tokens = get_jwt_manager().generate_tokens(user)
     return jsonify(**tokens), 200
